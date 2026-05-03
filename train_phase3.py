@@ -1,5 +1,5 @@
 import os
-from src.preprocess import prepare_dataset
+from src.augment_dataset import prepare_augmented_dataset
 from src.phase3_model import SemanticEvaluatorModel
 from src.phase3_predict import predict_semantic_score
 
@@ -13,16 +13,12 @@ def main():
 
     # 1. Prepare Dataset
     print("\n[1] Preparing Dataset...")
-    # Reusing the dynamic dataset generation from Phase 2
-    labeled_data = prepare_dataset(csv_path)
+    labeled_data = prepare_augmented_dataset(csv_path)
 
     # 2. Train Model
     print("\n[2] Training Transformer Model...")
-    # Using distilbert for speed and performance
-    evaluator = SemanticEvaluatorModel(model_name="distilbert-base-uncased")
-    # Training for 2 epochs for demonstration.
-    # Transformers converge much faster but take longer per epoch than LSTMs.
-    evaluator.train(labeled_data, epochs=2, batch_size=8, lr=3e-5)
+    evaluator = SemanticEvaluatorModel(model_name="cross-encoder/ms-marco-MiniLM-L-6-v2")
+    evaluator.train(labeled_data, epochs=5, batch_size=8, lr=1e-5)
     evaluator.save_model()
 
     # 3. Test Prediction
@@ -58,6 +54,12 @@ def main():
             "question": "What is Java?",
             "ref_answer": "Java is a high-level, class-based, object-oriented programming language.",
             "user_answer": "A constructor is a special type of method used to initialize objects."
+        },
+        {
+            "type": "Role Reversal Trap",
+            "question": "What is an OS?",
+            "ref_answer": "An operating system manages hardware and software resources.",
+            "user_answer": "Hardware and software resources manage the operating system."
         }
     ]
 
@@ -66,7 +68,7 @@ def main():
         print(f"Question: {test['question']}")
         print(f"Reference: {test['ref_answer']}")
         print(f"User Answer: {test['user_answer']}")
-        result = predict_semantic_score(test['question'], test['ref_answer'], test['user_answer'])
+        result = predict_semantic_score(test['question'], test['ref_answer'], test['user_answer'], evaluator=evaluator)
         if result:
             print(f"Predicted Score (0-10): {result['score']}")
 

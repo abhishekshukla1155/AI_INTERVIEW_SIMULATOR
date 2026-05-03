@@ -20,8 +20,8 @@ class SemanticAnswerDataset(Dataset):
         question = str(row['question'])
         ref_ans = str(row['reference_answer'])
         user_ans = str(row['user_answer'])
-        # Normalize score to [0, 1]
-        score = float(row['score']) / 10.0
+        # Keep score in [0, 10]
+        score = float(row['score'])
         
         # Cross-Encoder format:
         # We concatenate Question + Reference as the first sequence,
@@ -42,8 +42,6 @@ class SemanticAnswerDataset(Dataset):
             return_tensors='pt'
         )
         
-        return {
-            'input_ids': encoding['input_ids'].flatten(),
-            'attention_mask': encoding['attention_mask'].flatten(),
-            'labels': torch.tensor(score, dtype=torch.float)
-        }
+        item = {key: val.flatten() for key, val in encoding.items()}
+        item['labels'] = torch.tensor(score, dtype=torch.float)
+        return item
