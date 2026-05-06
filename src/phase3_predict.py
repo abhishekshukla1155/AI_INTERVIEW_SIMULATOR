@@ -1,53 +1,66 @@
+"""
+phase3_predict.py — Clean prediction interface for Phase 3.6 semantic evaluator.
+"""
+
 import torch
 from src.augment_dataset import clean_text
-from src.phase3_model import SemanticEvaluatorModel
+from src.phase3_model    import SemanticEvaluatorModel
 
-def predict_semantic_score(question, reference_answer, user_answer, evaluator=None, model_dir="saved_model_phase3"):
+
+def predict_semantic_score(question, reference_answer, user_answer,
+                           evaluator=None, model_dir="saved_model_phase3"):
     """
-    Predicts the semantic similarity score (0-10) using the fine-tuned Transformer.
+    Predict semantic similarity score on a 0–10 scale.
+
+    Args:
+        question          : The interview question asked.
+        reference_answer  : The ground-truth / model answer.
+        user_answer       : The candidate's response to evaluate.
+        evaluator         : Pre-loaded SemanticEvaluatorModel (avoids re-loading).
+        model_dir         : Directory to load saved model from if evaluator=None.
+
+    Returns:
+        dict with keys: score (float 0–10), reference_answer, user_answer
     """
     if evaluator is None:
         evaluator = SemanticEvaluatorModel()
         try:
             evaluator.load_model(model_dir)
         except Exception as e:
-            print(f"Error loading model: {e}")
+            print(f"[ERROR] Could not load model: {e}")
             return None
 
-    # Clean text
-    clean_q = clean_text(question)
-    clean_ref = clean_text(reference_answer)
-    clean_user = clean_text(user_answer)
+    # ── Preprocess ────────────────────────────────────────────────────
+    q    = clean_text(question)
+    ref  = clean_text(reference_answer)
+    user = clean_text(user_answer)
 
-    # Format input exactly as during training
-    text_a = f"Question: {clean_q} Reference: {clean_ref}"
-    text_b = f"User: {clean_user}"
-    
+    # ── Tokenize — same format as training ───────────────────────────
+    text_a = f"Question: {q} Reference: {ref}"
+    text_b = f"User: {user}"
+
     encoding = evaluator.tokenizer(
-        text_a,
-        text_b,
+        text_a, text_b,
         add_special_tokens=True,
         max_length=128,
         padding='max_length',
         truncation=True,
         return_attention_mask=True,
-        return_tensors='pt'
+        return_tensors='pt',
     )
-
     encoding = {k: v.to(evaluator.device) for k, v in encoding.items()}
 
-    # Predict
+    # ── Inference ─────────────────────────────────────────────────────
+    evaluator.model.eval()
     with torch.no_grad():
         outputs = evaluator.model(**encoding)
-        # Raw logit prediction
-        predicted_score = outputs.logits.squeeze(-1).item()
-        
-    # Clip score between 0 and 10
-    predicted_score = max(0.0, min(10.0, predicted_score))
-    
+        raw_score = outputs.logits.squeeze(-1).item()
+
+    # Clip to [0, 10] — raw logits can drift out of range
+    score = round(max(0.0, min(10.0, raw_score)), 2)
+
     return {
-        "score": round(predicted_score, 2),
-        "confidence": "N/A for Regression",
+        "score":            score,
         "reference_answer": reference_answer,
-        "user_answer": user_answer
+        "user_answer":      user_answer,
     }
