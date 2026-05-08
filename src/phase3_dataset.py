@@ -1,47 +1,59 @@
+"""
+phase3_dataset.py  –  Phase 3.6
+================================
+Input format for distilbert-base-uncased Cross-Encoder:
+
+  [CLS] Question: <q> [SEP] Reference: <ref> [SEP] User: <user> [SEP]
+
+We feed the full triple as a single tokenizer call (sentence-pair style),
+which gives DistilBERT's attention mechanism access to ALL three texts
+simultaneously so it can do deep cross-attention.
+"""
+
 import torch
 from torch.utils.data import Dataset
-import pandas as pd
+
 
 class SemanticAnswerDataset(Dataset):
-    def __init__(self, dataframe, tokenizer, max_length=128):
-        """
-        Expects a DataFrame with 'question', 'reference_answer', 'user_answer', 'score'.
-        """
-        self.data = dataframe.reset_index(drop=True)
-        self.tokenizer = tokenizer
-        self.max_length = max_length
+    """
+    Expects a DataFrame with columns:
+        question, reference_answer, user_answer, score (0–10 float)
+    """
+
+    def __init__(self, dataframe, tokenizer, max_length: int = 256):
+        self.data       = dataframe.reset_index(drop=True)
+        self.tokenizer  = tokenizer
+        self.max_length = max_length  # 256 gives room for long answers
 
     def __len__(self):
         return len(self.data)
 
     def __getitem__(self, idx):
         row = self.data.iloc[idx]
-        
-        question = str(row['question'])
-        ref_ans = str(row['reference_answer'])
-        user_ans = str(row['user_answer'])
-        # Keep score in [0, 10]
-        score = float(row['score'])
-        
-        # Cross-Encoder format:
-        # We concatenate Question + Reference as the first sequence,
-        # and User Answer as the second sequence.
-        # The tokenizer automatically adds [CLS] and [SEP] tokens.
-        # Format: [CLS] Question: ... Reference: ... [SEP] User: ... [SEP]
+
+        question  = str(row["question"])
+        ref_ans   = str(row["reference_answer"])
+        user_ans  = str(row["user_answer"])
+        score     = float(row["score"])          # kept in [0, 10]
+
+        # ── Cross-Encoder input ───────────────────────────────────────────────
+        # text_a: contains the "question" and the "reference answer"
+        # text_b: the "user's answer"
+        # The model must learn to compare text_b against text_a semantically.
         text_a = f"Question: {question} Reference: {ref_ans}"
         text_b = f"User: {user_ans}"
-        
+
         encoding = self.tokenizer(
             text_a,
             text_b,
             add_special_tokens=True,
             max_length=self.max_length,
-            padding='max_length',
+            padding="max_length",
             truncation=True,
             return_attention_mask=True,
-            return_tensors='pt'
+            return_tensors="pt",
         )
-        
+
         item = {key: val.flatten() for key, val in encoding.items()}
-        item['labels'] = torch.tensor(score, dtype=torch.float)
+        item["labels"] = torch.tensor(score, dtype=torch.float)
         return item
