@@ -178,8 +178,8 @@ def prepare_augmented_dataset(csv_path: str, fast_debug: bool = False) -> pd.Dat
         # 1. Exact
         _add(q, ref, ref, 10.0, "exact")
         
-        # 2. Role Reversal (x20 as requested)
-        for _ in range(20):
+        # 2. Role Reversal (x25 as requested to force directionality)
+        for _ in range(25):
             rev, s = generate_role_reversal(ref)
             _add(q, ref, rev, s, "reversal")
             

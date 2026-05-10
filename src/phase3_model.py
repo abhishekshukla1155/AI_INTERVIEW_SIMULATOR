@@ -73,7 +73,7 @@ class SemanticEvaluatorModel:
         weight_decay: float = 0.01,
         margin: float = 0.1,
         alpha_ranking: float = 0.5,
-        alpha_logical: float = 5.0,
+        alpha_logical: float = 8.0, # Increased to suppress role-reversal false positives
         partial_freeze: bool = True
     ):
         if self.model is None:
