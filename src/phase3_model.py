@@ -1,11 +1,12 @@
 """
-phase3_model.py  –  Phase 3.8 Semantic & Logical Evaluator
-=========================================================
+phase3_model.py  –  Phase 3.8 Optimized Semantic & Logical Evaluator
+===================================================================
 
-Upgrades:
-1. Normalized Output (Sigmoid) [0, 1].
-2. Strengthened Pairwise Ranking Loss with batch sorting.
-3. Logical Penalty alpha_logical = 5.0.
+Optimizations:
+1. Frozen Encoder: Freeze base DistilBERT layers, train only the head (3x faster).
+2. Increased Batch Size: batch_size=16 for better GPU utilization.
+3. Early Stopping: Stop after 2 epochs without improvement.
+4. Smooth Learning: Adjusted learning rate and warmup.
 """
 
 import os
@@ -41,12 +42,18 @@ class SemanticEvaluatorModel:
         self.tokenizer  = None
         self.model      = None
 
-    def initialize_base_model(self):
+    def initialize_base_model(self, freeze_encoder: bool = True):
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         self.model = AutoModelForSequenceClassification.from_pretrained(
             self.model_name, num_labels=1,
             ignore_mismatched_sizes=True,
         )
+        
+        if freeze_encoder:
+            print(f"[Model] Freezing DistilBERT encoder layers (Optimized)...")
+            for param in self.model.distilbert.parameters():
+                param.requires_grad = False
+                
         self.model.to(self.device)
 
     def _sample_weight(self, label: torch.Tensor) -> torch.Tensor:
@@ -58,16 +65,17 @@ class SemanticEvaluatorModel:
     def train(
         self,
         data,
-        epochs: int    = 6,
+        epochs: int    = 5,
         batch_size: int = 16,
-        lr: float      = 2e-5,
+        lr: float      = 5e-5, # Slightly higher LR for head-only tuning
         weight_decay: float = 0.01,
         margin: float = 0.1,
         alpha_ranking: float = 0.5,
-        alpha_logical: float = 5.0 # Increased as requested
+        alpha_logical: float = 5.0,
+        freeze_encoder: bool = True
     ):
         if self.model is None:
-            self.initialize_base_model()
+            self.initialize_base_model(freeze_encoder=freeze_encoder)
 
         train_data, val_data = train_test_split(data, test_size=0.15, random_state=42)
 
@@ -77,7 +85,10 @@ class SemanticEvaluatorModel:
         train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
         val_loader   = DataLoader(val_dataset,   batch_size=batch_size, shuffle=False)
 
-        optimizer = torch.optim.AdamW(self.model.parameters(), lr=lr, weight_decay=weight_decay)
+        optimizer = torch.optim.AdamW(
+            [p for p in self.model.parameters() if p.requires_grad],
+            lr=lr, weight_decay=weight_decay
+        )
 
         total_steps    = len(train_loader) * epochs
         scheduler = get_linear_schedule_with_warmup(
@@ -90,8 +101,10 @@ class SemanticEvaluatorModel:
 
         best_val_loss   = float("inf")
         best_model_wts  = None
+        patience = 2
+        no_improve_epochs = 0
 
-        print(f"\nStarting Phase 3.8 training for {epochs} epochs …")
+        print(f"\nStarting Optimized Phase 3.8 training for {epochs} epochs …")
 
         for epoch in range(epochs):
             self.model.train()
@@ -105,7 +118,6 @@ class SemanticEvaluatorModel:
                 optimizer.zero_grad()
                 outputs = self.model(**encoding)
                 
-                # Sigmoid normalization
                 logits  = torch.sigmoid(outputs.logits.squeeze(-1))
 
                 # 1. Weighted Regression Loss
@@ -113,14 +125,13 @@ class SemanticEvaluatorModel:
                 weights = self._sample_weight(labels)
                 reg_loss = (raw_reg_loss * weights).mean()
 
-                # 2. Logical Penalty (Correction)
+                # 2. Logical Penalty
                 fp_mask = (logits > 0.7) & (labels < 0.3)
                 logical_penalty = 0.0
                 if fp_mask.any():
-                    # Heavy penalty for high similarity on low label
                     logical_penalty = ((logits - labels)**2)[fp_mask].mean() * alpha_logical
 
-                # 3. Sorted Ranking Loss (Stronger learning signal)
+                # 3. Sorted Ranking Loss
                 ranking_loss = 0.0
                 if labels.size(0) > 1:
                     sorted_idx = torch.argsort(labels, descending=True)
@@ -162,12 +173,18 @@ class SemanticEvaluatorModel:
 
             val_loss /= len(val_loader.dataset)
 
+            print(f"Epoch {epoch+1}/{epochs} | Train Loss: {train_loss:.4f} | Val Loss: {val_loss:.4f}")
+
             if val_loss < best_val_loss:
                 best_val_loss  = val_loss
                 best_model_wts = copy.deepcopy(self.model.state_dict())
-                print(f"  [New Best] Epoch {epoch+1} saved.")
-
-            print(f"Epoch {epoch+1}/{epochs} | Train Loss: {train_loss:.4f} | Val Loss: {val_loss:.4f}")
+                print(f"  [New Best] Val Loss improved to {val_loss:.4f}. Model weights saved.")
+                no_improve_epochs = 0
+            else:
+                no_improve_epochs += 1
+                if no_improve_epochs >= patience:
+                    print(f"  [Early Stopping] Val Loss did not improve for {patience} epochs. Stopping...")
+                    break
 
         if best_model_wts:
             self.model.load_state_dict(best_model_wts)

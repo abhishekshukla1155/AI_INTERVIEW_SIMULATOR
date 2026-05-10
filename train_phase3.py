@@ -7,7 +7,7 @@ from src.phase3_predict import predict_semantic_score
 def main():
     # Check for debug mode in arguments
     fast_debug = "--debug" in sys.argv
-    print(f"--- Phase 3.8: Logical Correctness & Semantic Evaluator ---")
+    print(f"--- Phase 3.8: Optimized Semantic & Logical Evaluator ---")
     if fast_debug:
         print(">>> FAST DEBUG MODE ENABLED (3000 samples, 2 epochs) <<<")
     
@@ -16,14 +16,23 @@ def main():
         print(f"Error: Dataset not found at {csv_path}")
         return
 
-    # 1. Prepare Dataset
+    # 1. Prepare Dataset (includes optimized downsampling)
     labeled_data = prepare_augmented_dataset(csv_path, fast_debug=fast_debug)
 
-    # 2. Train Model
+    # 2. Train Model (Optimized)
     evaluator = SemanticEvaluatorModel(model_name="distilbert-base-uncased")
     
-    epochs = 2 if fast_debug else 8
-    evaluator.train(labeled_data, epochs=epochs, batch_size=8, lr=2e-5)
+    # Optimized Config: 5 epochs, batch_size 16, frozen encoder
+    epochs = 2 if fast_debug else 5
+    batch_size = 8 if fast_debug else 16
+    
+    evaluator.train(
+        labeled_data, 
+        epochs=epochs, 
+        batch_size=batch_size, 
+        lr=5e-5, 
+        freeze_encoder=True
+    )
     evaluator.save_model()
 
     # 3. Verification
@@ -43,7 +52,7 @@ def main():
             "user": "Hardware and software resources manage the operating system."
         },
         {
-            "type": "Semantic Partial (Middle Chunk)",
+            "type": "Semantic Partial",
             "q": "What is Java?",
             "ref": "Java is a high-level, class-based, object-oriented programming language.",
             "user": "class-based, object-oriented programming language"
@@ -68,7 +77,7 @@ def main():
     targets = {
         "Exact Match": "9.0-10.0",
         "Role Reversal Trap": "0.0-2.0",
-        "Semantic Partial (Middle Chunk)": "4.0-7.0",
+        "Semantic Partial": "4.0-7.0",
         "Antonym Trap": "0.0-2.0",
         "Completely Wrong": "0.0-1.0"
     }

@@ -20,10 +20,10 @@ class SemanticAnswerDataset(Dataset):
         question, reference_answer, user_answer, score (0–10 float)
     """
 
-    def __init__(self, dataframe, tokenizer, max_length: int = 256):
+    def __init__(self, dataframe, tokenizer, max_length: int = 128):
         self.data       = dataframe.reset_index(drop=True)
         self.tokenizer  = tokenizer
-        self.max_length = max_length  # 256 gives room for long answers
+        self.max_length = max_length  # 128 is sufficient for most answers and faster
 
     def __len__(self):
         return len(self.data)

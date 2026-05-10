@@ -39,7 +39,7 @@ def predict_semantic_score(question, reference_answer, user_answer, evaluator=No
     encoding = evaluator.tokenizer(
         text_a, text_b,
         add_special_tokens=True,
-        max_length=256,
+        max_length=128,
         padding='max_length',
         truncation=True,
         return_attention_mask=True,
