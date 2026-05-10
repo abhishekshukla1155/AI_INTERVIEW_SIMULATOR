@@ -3,8 +3,10 @@ phase3_model.py  –  Phase 3.7 Semantic & Logical Evaluator
 =========================================================
 
 Upgrades:
-1. Pairwise Ranking Loss (MarginRankingLoss) to enforce ordering (Exact > Partial > Wrong).
-2. Logical Penalty (False Positive Penalty) to suppress high scores for logical errors.
+1. Normalized Output (Sigmoid) in range [0, 1].
+2. Strengthened Pairwise Ranking Loss (Sorted batches) to enforce Exact > Partial > Wrong.
+3. Corrected Logical Penalty (False Positive Penalty) on 0-1 scale.
+4. Gradient Clipping for stability.
 """
 
 import os
@@ -50,13 +52,14 @@ class SemanticEvaluatorModel:
 
     def _sample_weight(self, label: torch.Tensor) -> torch.Tensor:
         """
-        Negatives (<= 3.0): 4.0
-        Positives (>= 7.0): 2.5
+        Adjusted for [0, 1] range:
+        Negatives (<= 0.3): 4.0
+        Positives (>= 0.7): 2.5
         Mid-range: 1.0
         """
         w = torch.ones_like(label)
-        w = torch.where(label <= 3.0, torch.full_like(w, 4.0), w)
-        w = torch.where(label >= 7.0, torch.full_like(w, 2.5), w)
+        w = torch.where(label <= 0.3, torch.full_like(w, 4.0), w)
+        w = torch.where(label >= 0.7, torch.full_like(w, 2.5), w)
         return w
 
     def train(
@@ -66,7 +69,7 @@ class SemanticEvaluatorModel:
         batch_size: int = 16,
         lr: float      = 2e-5,
         weight_decay: float = 0.01,
-        margin: float = 1.0,
+        margin: float = 0.1, # Adjusted for 0-1 scale
         alpha_ranking: float = 0.5,
         alpha_logical: float = 2.0
     ):
@@ -78,7 +81,6 @@ class SemanticEvaluatorModel:
         train_dataset = SemanticAnswerDataset(train_data, self.tokenizer)
         val_dataset   = SemanticAnswerDataset(val_data,   self.tokenizer)
 
-        # Shuffle=True is critical for random pairing
         train_loader = DataLoader(train_dataset, batch_size=batch_size, shuffle=True)
         val_loader   = DataLoader(val_dataset,   batch_size=batch_size, shuffle=False)
 
@@ -91,9 +93,8 @@ class SemanticEvaluatorModel:
             num_training_steps=total_steps,
         )
 
-        # Losses
-        reg_criterion = nn.SmoothL1Loss(reduction="none")
-        ranking_criterion = nn.MarginRankingLoss(margin=margin)
+        # Using MSE for regression on normalized values
+        reg_criterion = nn.MSELoss(reduction="none")
 
         best_val_loss   = float("inf")
         best_model_wts  = None
@@ -111,39 +112,45 @@ class SemanticEvaluatorModel:
 
                 optimizer.zero_grad()
                 outputs = self.model(**encoding)
-                logits  = outputs.logits.squeeze(-1)
+                
+                # Apply Sigmoid to normalize to [0, 1]
+                logits  = torch.sigmoid(outputs.logits.squeeze(-1))
 
                 # 1. Regression Loss (Weighted)
                 raw_reg_loss = reg_criterion(logits, labels)
                 weights = self._sample_weight(labels)
                 reg_loss = (raw_reg_loss * weights).mean()
 
-                # 2. Logical Correctness Penalty (False Positive Penalty)
-                # If predicted > 7 but label < 3, apply heavy penalty
-                fp_mask = (logits > 7.0) & (labels < 3.0)
+                # 2. Logical Correctness Penalty (Correction)
+                # If predicted > 0.7 but label < 0.3, apply heavy penalty
+                fp_mask = (logits > 0.7) & (labels < 0.3)
                 logical_penalty = 0.0
                 if fp_mask.any():
-                    logical_penalty = (logits[fp_mask] - labels[fp_mask]).pow(2).mean() * alpha_logical
+                    logical_penalty = ((logits - labels)**2)[fp_mask].mean() * alpha_logical
 
-                # 3. Pairwise Ranking Loss
-                # We shift the batch by 1 to create random pairs within the same batch
+                # 3. Strengthened Pairwise Ranking Loss
                 ranking_loss = 0.0
                 if labels.size(0) > 1:
-                    logits1 = logits[:-1]
-                    logits2 = logits[1:]
-                    labels1 = labels[:-1]
-                    labels2 = labels[1:]
+                    # Sort batch by labels descending
+                    sorted_idx = torch.argsort(labels, descending=True)
+                    logits_sorted = logits[sorted_idx]
+                    labels_sorted = labels[sorted_idx]
+
+                    curr_ranking_loss = 0.0
+                    pair_count = 0
+                    for i in range(len(labels_sorted) - 1):
+                        # Ensure we only rank significantly different labels
+                        if labels_sorted[i] - labels_sorted[i+1] > 0.1:
+                            curr_ranking_loss += torch.relu(margin - (logits_sorted[i] - logits_sorted[i+1]))
+                            pair_count += 1
                     
-                    # target = 1 if labels1 > labels2, else -1
-                    # ignore pairs where labels are too close
-                    mask = torch.abs(labels1 - labels2) > 1.0
-                    if mask.any():
-                        target = torch.where(labels1[mask] > labels2[mask], 1.0, -1.0).to(self.device)
-                        ranking_loss = ranking_criterion(logits1[mask], logits2[mask], target) * alpha_ranking
+                    if pair_count > 0:
+                        ranking_loss = (curr_ranking_loss / pair_count) * alpha_ranking
 
                 total_loss = reg_loss + logical_penalty + ranking_loss
                 
                 total_loss.backward()
+                # Gradient Clipping for stability
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
                 optimizer.step()
                 scheduler.step()
@@ -161,7 +168,7 @@ class SemanticEvaluatorModel:
                     encoding = {k: v.to(self.device) for k, v in batch.items() if k != "labels"}
                     labels   = batch["labels"].to(self.device)
                     outputs  = self.model(**encoding)
-                    logits   = outputs.logits.squeeze(-1)
+                    logits   = torch.sigmoid(outputs.logits.squeeze(-1))
                     val_loss += reg_criterion(logits, labels).mean().item() * labels.size(0)
 
             val_loss /= len(val_loader.dataset)

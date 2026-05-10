@@ -4,7 +4,7 @@ augment_dataset.py  –  Phase 3.7 Semantic & Logical Augmentation
 
 Fixes for:
 1. Role Reversal failures (subject-object inversion)
-2. Partial answer over-scoring (incompleteness)
+2. Partial answer over-scoring (incompleteness) - Semantic Subsets
 3. Keyword traps (antonyms)
 """
 
@@ -160,26 +160,35 @@ def generate_negation_trap(text: str) -> tuple[str, float]:
     return "it is wrong that " + text, 1.0
 
 
+def semantic_partial(words):
+    """
+    Extract a meaningful subset of concepts (random start/end) 
+    instead of just prefix truncation.
+    """
+    if len(words) <= 2:
+        return " ".join(words)
+    
+    start = random.randint(0, len(words) // 2)
+    end = start + random.randint(2, len(words) // 2 + 1)
+    end = min(end, len(words))
+    
+    return " ".join(words[start:end])
+
+
 def generate_graded_partial(text: str) -> list[tuple[str, float]]:
     """
-    Generate multiple levels of incompleteness.
+    Generate multiple levels of incompleteness using semantic fragments.
     """
     words = text.split()
     if len(words) < 4:
         return [(words[0], 3.0)] if words else []
         
     samples = []
-    # 1. Very brief (25% content) -> Score 3-4
-    keep1 = max(1, int(len(words) * 0.25))
-    samples.append((" ".join(words[:keep1]), random.uniform(3.0, 4.0)))
+    # 1. Very brief (random fragment) -> Score 3-5
+    samples.append((semantic_partial(words), random.uniform(3.0, 5.0)))
     
-    # 2. Medium partial (50% content) -> Score 5-6
-    keep2 = max(2, int(len(words) * 0.5))
-    samples.append((" ".join(words[:keep2]), random.uniform(5.0, 6.0)))
-    
-    # 3. Substantial partial (75% content) -> Score 7-8
-    keep3 = max(3, int(len(words) * 0.75))
-    samples.append((" ".join(words[:keep3]), random.uniform(7.0, 8.0)))
+    # 2. Medium partial (another fragment) -> Score 5-7
+    samples.append((semantic_partial(words), random.uniform(5.0, 7.0)))
     
     return samples
 
@@ -242,32 +251,33 @@ def prepare_augmented_dataset(csv_path: str) -> pd.DataFrame:
         q, ref = row["question"], row["answer"]
         others = [a for a in all_answers if a != ref]
 
-        # 1. Exact
-        _add(q, ref, ref, 10.0, "exact")
+        # 1. Exact (x3) - Increase representation
+        for _ in range(3):
+            _add(q, ref, ref, 10.0, "exact")
         
-        # 2. Paraphrases (x5)
-        for _ in range(5):
+        # 2. Paraphrases (x8) - Increase representation
+        for _ in range(8):
             p, s = generate_paraphrase(ref)
             _add(q, ref, p, s, "paraphrase")
             
-        # 3. Graded Partials (x2 each level)
-        for _ in range(2):
+        # 3. Semantic Partials (x6) - More variations
+        for _ in range(3):
             partials = generate_graded_partial(ref)
             for p, s in partials:
                 _add(q, ref, p, s, "partial")
                 
-        # 4. Role Reversals (x6) - High volume to force logic
-        for _ in range(6):
+        # 4. Role Reversals (x10) - High volume to force logic (As requested)
+        for _ in range(10):
             rev, s = generate_role_reversal(ref)
             _add(q, ref, rev, s, "reversal")
             
-        # 5. Antonym Traps (x4)
-        for _ in range(4):
+        # 5. Antonym Traps (x6)
+        for _ in range(6):
             trap, s = generate_antonym_trap(ref)
             _add(q, ref, trap, s, "trap")
             
-        # 6. Negation Traps (x3)
-        for _ in range(3):
+        # 6. Negation Traps (x4)
+        for _ in range(4):
             neg, s = generate_negation_trap(ref)
             _add(q, ref, neg, s, "negation")
             

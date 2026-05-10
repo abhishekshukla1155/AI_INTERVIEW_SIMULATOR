@@ -55,5 +55,5 @@ class SemanticAnswerDataset(Dataset):
         )
 
         item = {key: val.flatten() for key, val in encoding.items()}
-        item["labels"] = torch.tensor(score, dtype=torch.float)
+        item["labels"] = torch.tensor(score / 10.0, dtype=torch.float)
         return item
