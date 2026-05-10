@@ -219,10 +219,10 @@ def prepare_augmented_dataset(csv_path: str, fast_debug: bool = False) -> pd.Dat
         
         labeled_data = pd.concat([reversal_df, other_df])
         
-        # 2. Limit total dataset to ~15,000 if it's much larger
-        if len(labeled_data) > 16000:
-            print(f"[Dataset] Limiting total samples from {len(labeled_data)} to 15000 for efficiency...")
-            labeled_data = labeled_data.sample(n=15000, random_state=42)
+        # 2. Limit total dataset to ~18,000 if it's much larger
+        if len(labeled_data) > 19000:
+            print(f"[Dataset] Limiting total samples from {len(labeled_data)} to 18000 for efficiency...")
+            labeled_data = labeled_data.sample(n=18000, random_state=42)
     
     labeled_data = labeled_data.sample(frac=1, random_state=42).reset_index(drop=True)
     

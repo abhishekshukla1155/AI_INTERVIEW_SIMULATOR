@@ -22,16 +22,16 @@ def main():
     # 2. Train Model (Optimized)
     evaluator = SemanticEvaluatorModel(model_name="distilbert-base-uncased")
     
-    # Optimized Config: 5 epochs, batch_size 16, frozen encoder
-    epochs = 2 if fast_debug else 5
+    # Optimized Config: 6 epochs, batch_size 16, partial freeze
+    epochs = 2 if fast_debug else 6
     batch_size = 8 if fast_debug else 16
     
     evaluator.train(
         labeled_data, 
         epochs=epochs, 
         batch_size=batch_size, 
-        lr=5e-5, 
-        freeze_encoder=True
+        lr=2e-5, 
+        partial_freeze=True
     )
     evaluator.save_model()
 

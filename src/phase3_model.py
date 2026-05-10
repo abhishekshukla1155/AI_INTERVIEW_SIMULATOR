@@ -42,17 +42,19 @@ class SemanticEvaluatorModel:
         self.tokenizer  = None
         self.model      = None
 
-    def initialize_base_model(self, freeze_encoder: bool = True):
+    def initialize_base_model(self, partial_freeze: bool = True):
         self.tokenizer = AutoTokenizer.from_pretrained(self.model_name)
         self.model = AutoModelForSequenceClassification.from_pretrained(
             self.model_name, num_labels=1,
             ignore_mismatched_sizes=True,
         )
         
-        if freeze_encoder:
-            print(f"[Model] Freezing DistilBERT encoder layers (Optimized)...")
-            for param in self.model.distilbert.parameters():
-                param.requires_grad = False
+        if partial_freeze:
+            print(f"[Model] Applying Partial Freeze (Layers 0 & 1)...")
+            # Freeze embeddings and early layers
+            for name, param in self.model.distilbert.named_parameters():
+                if "embeddings" in name or "layer.0" in name or "layer.1" in name:
+                    param.requires_grad = False
                 
         self.model.to(self.device)
 
@@ -65,17 +67,17 @@ class SemanticEvaluatorModel:
     def train(
         self,
         data,
-        epochs: int    = 5,
+        epochs: int    = 6,
         batch_size: int = 16,
-        lr: float      = 5e-5, # Slightly higher LR for head-only tuning
+        lr: float      = 2e-5, # Back to standard fine-tuning LR
         weight_decay: float = 0.01,
         margin: float = 0.1,
         alpha_ranking: float = 0.5,
         alpha_logical: float = 5.0,
-        freeze_encoder: bool = True
+        partial_freeze: bool = True
     ):
         if self.model is None:
-            self.initialize_base_model(freeze_encoder=freeze_encoder)
+            self.initialize_base_model(partial_freeze=partial_freeze)
 
         train_data, val_data = train_test_split(data, test_size=0.15, random_state=42)
 
