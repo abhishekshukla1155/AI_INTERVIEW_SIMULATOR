@@ -59,8 +59,11 @@ class SemanticEvaluatorModel:
         self.model.to(self.device)
 
     def _sample_weight(self, label: torch.Tensor) -> torch.Tensor:
+        """
+        Stronger penalty for wrong logic (labels < 0.3)
+        """
         w = torch.ones_like(label)
-        w = torch.where(label <= 0.3, torch.full_like(w, 4.0), w)
+        w = torch.where(label <= 0.3, torch.full_like(w, 3.0), w)
         w = torch.where(label >= 0.7, torch.full_like(w, 2.5), w)
         return w
 
@@ -69,12 +72,12 @@ class SemanticEvaluatorModel:
         data,
         epochs: int    = 6,
         batch_size: int = 16,
-        lr: float      = 2e-5, # Back to standard fine-tuning LR
+        lr: float      = 2e-5, # Standard fine-tuning LR
         weight_decay: float = 0.01,
         margin: float = 0.1,
         alpha_ranking: float = 0.5,
-        alpha_logical: float = 8.0, # Increased to suppress role-reversal false positives
-        partial_freeze: bool = True
+        alpha_logical: float = 8.0, 
+        partial_freeze: bool = False # Disabled by default for maximum capacity
     ):
         if self.model is None:
             self.initialize_base_model(partial_freeze=partial_freeze)

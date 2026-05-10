@@ -204,25 +204,11 @@ def prepare_augmented_dataset(csv_path: str, fast_debug: bool = False) -> pd.Dat
 
     labeled_data = pd.DataFrame(all_samples)
     
+    labeled_data = pd.DataFrame(all_samples)
+    
     if fast_debug:
         print("[Dataset] Fast Debug Mode: Sampling 3000 rows.")
         labeled_data = labeled_data.sample(n=min(3000, len(labeled_data)), random_state=42)
-    else:
-        # Smart Sampling for Optimization
-        # 1. Downsample reversal samples to 5000 (from ~12000+)
-        reversal_df = labeled_data[labeled_data["type"] == "reversal"]
-        other_df = labeled_data[labeled_data["type"] != "reversal"]
-        
-        if len(reversal_df) > 5000:
-            print(f"[Dataset] Downsampling reversal samples from {len(reversal_df)} to 5000...")
-            reversal_df = reversal_df.sample(n=5000, random_state=42)
-        
-        labeled_data = pd.concat([reversal_df, other_df])
-        
-        # 2. Limit total dataset to ~18,000 if it's much larger
-        if len(labeled_data) > 19000:
-            print(f"[Dataset] Limiting total samples from {len(labeled_data)} to 18000 for efficiency...")
-            labeled_data = labeled_data.sample(n=18000, random_state=42)
     
     labeled_data = labeled_data.sample(frac=1, random_state=42).reset_index(drop=True)
     

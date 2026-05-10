@@ -31,7 +31,7 @@ def main():
         epochs=epochs, 
         batch_size=batch_size, 
         lr=2e-5, 
-        partial_freeze=True
+        partial_freeze=False
     )
     evaluator.save_model()
 
