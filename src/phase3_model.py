@@ -1,12 +1,11 @@
 """
-phase3_model.py  –  Phase 3.7 Semantic & Logical Evaluator
+phase3_model.py  –  Phase 3.8 Semantic & Logical Evaluator
 =========================================================
 
 Upgrades:
-1. Normalized Output (Sigmoid) in range [0, 1].
-2. Strengthened Pairwise Ranking Loss (Sorted batches) to enforce Exact > Partial > Wrong.
-3. Corrected Logical Penalty (False Positive Penalty) on 0-1 scale.
-4. Gradient Clipping for stability.
+1. Normalized Output (Sigmoid) [0, 1].
+2. Strengthened Pairwise Ranking Loss with batch sorting.
+3. Logical Penalty alpha_logical = 5.0.
 """
 
 import os
@@ -51,12 +50,6 @@ class SemanticEvaluatorModel:
         self.model.to(self.device)
 
     def _sample_weight(self, label: torch.Tensor) -> torch.Tensor:
-        """
-        Adjusted for [0, 1] range:
-        Negatives (<= 0.3): 4.0
-        Positives (>= 0.7): 2.5
-        Mid-range: 1.0
-        """
         w = torch.ones_like(label)
         w = torch.where(label <= 0.3, torch.full_like(w, 4.0), w)
         w = torch.where(label >= 0.7, torch.full_like(w, 2.5), w)
@@ -69,9 +62,9 @@ class SemanticEvaluatorModel:
         batch_size: int = 16,
         lr: float      = 2e-5,
         weight_decay: float = 0.01,
-        margin: float = 0.1, # Adjusted for 0-1 scale
+        margin: float = 0.1,
         alpha_ranking: float = 0.5,
-        alpha_logical: float = 2.0
+        alpha_logical: float = 5.0 # Increased as requested
     ):
         if self.model is None:
             self.initialize_base_model()
@@ -93,13 +86,12 @@ class SemanticEvaluatorModel:
             num_training_steps=total_steps,
         )
 
-        # Using MSE for regression on normalized values
         reg_criterion = nn.MSELoss(reduction="none")
 
         best_val_loss   = float("inf")
         best_model_wts  = None
 
-        print(f"\nStarting Phase 3.7 training for {epochs} epochs …")
+        print(f"\nStarting Phase 3.8 training for {epochs} epochs …")
 
         for epoch in range(epochs):
             self.model.train()
@@ -113,44 +105,41 @@ class SemanticEvaluatorModel:
                 optimizer.zero_grad()
                 outputs = self.model(**encoding)
                 
-                # Apply Sigmoid to normalize to [0, 1]
+                # Sigmoid normalization
                 logits  = torch.sigmoid(outputs.logits.squeeze(-1))
 
-                # 1. Regression Loss (Weighted)
+                # 1. Weighted Regression Loss
                 raw_reg_loss = reg_criterion(logits, labels)
                 weights = self._sample_weight(labels)
                 reg_loss = (raw_reg_loss * weights).mean()
 
-                # 2. Logical Correctness Penalty (Correction)
-                # If predicted > 0.7 but label < 0.3, apply heavy penalty
+                # 2. Logical Penalty (Correction)
                 fp_mask = (logits > 0.7) & (labels < 0.3)
                 logical_penalty = 0.0
                 if fp_mask.any():
+                    # Heavy penalty for high similarity on low label
                     logical_penalty = ((logits - labels)**2)[fp_mask].mean() * alpha_logical
 
-                # 3. Strengthened Pairwise Ranking Loss
+                # 3. Sorted Ranking Loss (Stronger learning signal)
                 ranking_loss = 0.0
                 if labels.size(0) > 1:
-                    # Sort batch by labels descending
                     sorted_idx = torch.argsort(labels, descending=True)
                     logits_sorted = logits[sorted_idx]
                     labels_sorted = labels[sorted_idx]
 
                     curr_ranking_loss = 0.0
-                    pair_count = 0
+                    pairs = 0
                     for i in range(len(labels_sorted) - 1):
-                        # Ensure we only rank significantly different labels
-                        if labels_sorted[i] - labels_sorted[i+1] > 0.1:
+                        if labels_sorted[i] - labels_sorted[i+1] > 0.05:
                             curr_ranking_loss += torch.relu(margin - (logits_sorted[i] - logits_sorted[i+1]))
-                            pair_count += 1
+                            pairs += 1
                     
-                    if pair_count > 0:
-                        ranking_loss = (curr_ranking_loss / pair_count) * alpha_ranking
+                    if pairs > 0:
+                        ranking_loss = (curr_ranking_loss / pairs) * alpha_ranking
 
                 total_loss = reg_loss + logical_penalty + ranking_loss
                 
                 total_loss.backward()
-                # Gradient Clipping for stability
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
                 optimizer.step()
                 scheduler.step()
