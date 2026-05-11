@@ -136,24 +136,26 @@ class SemanticEvaluatorModel:
                 if fp_mask.any():
                     logical_penalty = ((logits - labels)**2)[fp_mask].mean() * alpha_logical
 
-                # 3. Sorted Ranking Loss
-                ranking_loss = 0.0
+                # 3. Pairwise Ranking Loss (Correct > Reversal)
+                pair_loss = 0.0
                 if labels.size(0) > 1:
                     sorted_idx = torch.argsort(labels, descending=True)
                     logits_sorted = logits[sorted_idx]
                     labels_sorted = labels[sorted_idx]
 
-                    curr_ranking_loss = 0.0
-                    pairs = 0
+                    curr_pair_loss = 0.0
+                    pair_count = 0
                     for i in range(len(labels_sorted) - 1):
-                        if labels_sorted[i] - labels_sorted[i+1] > 0.05:
-                            curr_ranking_loss += torch.relu(margin - (logits_sorted[i] - logits_sorted[i+1]))
-                            pairs += 1
+                        # Only compare pairs with significant label difference (e.g. Correct vs Reversal)
+                        if labels_sorted[i] - labels_sorted[i+1] > 0.3:
+                            curr_pair_loss += torch.relu(0.5 - (logits_sorted[i] - logits_sorted[i+1]))
+                            pair_count += 1
                     
-                    if pairs > 0:
-                        ranking_loss = (curr_ranking_loss / pairs) * alpha_ranking
+                    if pair_count > 0:
+                        pair_loss = (curr_pair_loss / pair_count)
 
-                total_loss = reg_loss + logical_penalty + ranking_loss
+                # Final Combined Loss
+                total_loss = reg_loss + logical_penalty + 0.5 * pair_loss
                 
                 total_loss.backward()
                 torch.nn.utils.clip_grad_norm_(self.model.parameters(), max_norm=1.0)
