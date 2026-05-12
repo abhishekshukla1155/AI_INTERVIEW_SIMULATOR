@@ -136,23 +136,26 @@ class SemanticEvaluatorModel:
                 if fp_mask.any():
                     logical_penalty = ((logits - labels)**2)[fp_mask].mean() * alpha_logical
 
-                # 3. Pairwise Ranking Loss (Correct > Reversal)
+                # 3. Pairwise Ranking Loss (Explicit Correct vs Reversal)
                 pair_loss = 0.0
                 if labels.size(0) > 1:
-                    sorted_idx = torch.argsort(labels, descending=True)
-                    logits_sorted = logits[sorted_idx]
-                    labels_sorted = labels[sorted_idx]
-
-                    curr_pair_loss = 0.0
-                    pair_count = 0
-                    for i in range(len(labels_sorted) - 1):
-                        # Only compare pairs with significant label difference (e.g. Correct vs Reversal)
-                        if labels_sorted[i] - labels_sorted[i+1] > 0.3:
-                            curr_pair_loss += torch.relu(0.5 - (logits_sorted[i] - logits_sorted[i+1]))
-                            pair_count += 1
+                    correct_mask = labels > 0.8
+                    wrong_mask   = labels < 0.2
                     
-                    if pair_count > 0:
-                        pair_loss = (curr_pair_loss / pair_count)
+                    if correct_mask.any() and wrong_mask.any():
+                        correct_logits = logits[correct_mask]
+                        wrong_logits   = logits[wrong_mask]
+                        
+                        curr_pair_loss = 0.0
+                        pair_count = 0
+                        for c_logit in correct_logits:
+                            for w_logit in wrong_logits:
+                                # Margin = 0.5 as requested
+                                curr_pair_loss += torch.relu(0.5 - (c_logit - w_logit))
+                                pair_count += 1
+                        
+                        if pair_count > 0:
+                            pair_loss = curr_pair_loss / pair_count
 
                 # Final Combined Loss
                 total_loss = reg_loss + logical_penalty + 0.5 * pair_loss
