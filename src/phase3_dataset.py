@@ -56,4 +56,9 @@ class SemanticAnswerDataset(Dataset):
 
         item = {key: val.flatten() for key, val in encoding.items()}
         item["labels"] = torch.tensor(score / 10.0, dtype=torch.float)
+        
+        # Pass sample type if present (needed for targeted ranking)
+        if "type" in self.data.columns:
+            item["types"] = str(row["type"])
+            
         return item

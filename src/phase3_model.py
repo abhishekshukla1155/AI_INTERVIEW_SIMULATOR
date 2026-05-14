@@ -117,7 +117,7 @@ class SemanticEvaluatorModel:
 
             loop = tqdm(train_loader, leave=False, desc=f"Epoch {epoch+1}/{epochs}")
             for batch in loop:
-                encoding = {k: v.to(self.device) for k, v in batch.items() if k != "labels"}
+                encoding = {k: v.to(self.device) for k, v in batch.items() if k not in ["labels", "types"]}
                 labels   = batch["labels"].to(self.device)
 
                 optimizer.zero_grad()
@@ -136,22 +136,20 @@ class SemanticEvaluatorModel:
                 if fp_mask.any():
                     logical_penalty = ((logits - labels)**2)[fp_mask].mean() * alpha_logical
 
-                # 3. Pairwise Ranking Loss (Explicit Correct vs Reversal)
+                # 3. Targeted Pairwise Ranking Loss (Correct > Reversal)
                 pair_loss = 0.0
-                if labels.size(0) > 1:
-                    correct_mask = labels > 0.8
-                    wrong_mask   = labels < 0.2
+                if labels.size(0) > 1 and "types" in batch:
+                    types = batch["types"]
+                    correct_idx = [i for i, t in enumerate(types) if t == "exact" or labels[i] > 0.8]
+                    reversal_idx = [i for i, t in enumerate(types) if t == "reversal"]
                     
-                    if correct_mask.any() and wrong_mask.any():
-                        correct_logits = logits[correct_mask]
-                        wrong_logits   = logits[wrong_mask]
-                        
+                    if correct_idx and reversal_idx:
                         curr_pair_loss = 0.0
                         pair_count = 0
-                        for c_logit in correct_logits:
-                            for w_logit in wrong_logits:
+                        for ci in correct_idx:
+                            for ri in reversal_idx:
                                 # Margin = 0.5 as requested
-                                curr_pair_loss += torch.relu(0.5 - (c_logit - w_logit))
+                                curr_pair_loss += torch.relu(0.5 - (logits[ci] - logits[ri]))
                                 pair_count += 1
                         
                         if pair_count > 0:
@@ -175,7 +173,7 @@ class SemanticEvaluatorModel:
             val_loss = 0.0
             with torch.no_grad():
                 for batch in val_loader:
-                    encoding = {k: v.to(self.device) for k, v in batch.items() if k != "labels"}
+                    encoding = {k: v.to(self.device) for k, v in batch.items() if k not in ["labels", "types"]}
                     labels   = batch["labels"].to(self.device)
                     outputs  = self.model(**encoding)
                     logits   = torch.sigmoid(outputs.logits.squeeze(-1))
