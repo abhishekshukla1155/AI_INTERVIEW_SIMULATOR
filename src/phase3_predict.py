@@ -2,17 +2,31 @@ import torch
 from src.augment_dataset import clean_text, to_structured_format
 from src.phase3_model import SemanticEvaluatorModel
 
-def is_reversal(ref, user):
+def is_reversal(reference, user):
     """
-    Rule-based reversal detection.
+    Detect subject-object reversal using token overlap at start and end.
     """
-    articles = {'a', 'an', 'the'}
-    ref_words = [w for w in clean_text(ref).split() if w not in articles]
-    user_words = [w for w in clean_text(user).split() if w not in articles]
-    if len(ref_words) < 2 or len(user_words) < 2:
+    ref = clean_text(reference)
+    usr = clean_text(user)
+
+    ref_words = ref.split()
+    usr_words = usr.split()
+
+    if len(ref_words) < 3 or len(usr_words) < 3:
         return False
-    # Check if first and last significant words are swapped
-    return ref_words[0] == user_words[-1] and ref_words[-1] == user_words[0]
+
+    # Extract start and end token sets (window of 3)
+    ref_start = set(ref_words[:3])
+    ref_end   = set(ref_words[-3:])
+
+    usr_start = set(usr_words[:3])
+    usr_end   = set(usr_words[-3:])
+
+    # Check if subject/object tokens are swapped
+    start_match = len(ref_start & usr_end) > 0
+    end_match   = len(ref_end & usr_start) > 0
+
+    return start_match and end_match
 
 def predict_semantic_score(question, reference_answer, user_answer, evaluator=None, model_dir="saved_model_phase3"):
     """
