@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.env
+venv/
+saved_model/
+saved_model_phase3/ 

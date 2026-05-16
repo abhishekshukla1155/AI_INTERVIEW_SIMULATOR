@@ -73,7 +73,7 @@ def predict_semantic_score(question, reference_answer, user_answer, evaluator=No
     
     # 1. Reversal Detection
     if is_reversal(reference_answer, user_answer):
-        score *= 0.3
+        score *= 0.15
         
     # 2. Length Ratio Calibration
     ref_len = len(clean_text(reference_answer).split())
