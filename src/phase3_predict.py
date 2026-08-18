@@ -61,6 +61,7 @@ def predict_semantic_score(question, reference_answer, user_answer, evaluator=No
     )
 
     encoding = {k: v.to(evaluator.device) for k, v in encoding.items()}
+    encoding.pop("token_type_ids", None)
 
     # Inference
     evaluator.model.eval()

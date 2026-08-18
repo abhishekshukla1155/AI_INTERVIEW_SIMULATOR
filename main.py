@@ -1,4 +1,8 @@
+import csv
+import os
+from typing import List
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from src.phase3_predict import predict_semantic_score
 from src.phase3_model import SemanticEvaluatorModel
@@ -32,6 +36,20 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+# --- CORS ---
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5174",
+        "http://localhost:5173",
+        "http://127.0.0.1:5174",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 # --- Schemas ---
 class EvaluationRequest(BaseModel):
     question: str
@@ -41,6 +59,49 @@ class EvaluationRequest(BaseModel):
 class EvaluationResponse(BaseModel):
     score: float
     feedback: str
+
+class QuestionItem(BaseModel):
+    id: int
+    question: str
+    reference: str
+
+# --- Endpoints ---
+
+@app.get("/questions", response_model=List[QuestionItem])
+async def get_questions():
+    """
+    Reads interview questions from interview_questions.csv and returns question/reference pairs.
+    """
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    csv_path = os.path.join(base_dir, "interview_questions.csv")
+    if not os.path.exists(csv_path):
+        csv_path = "interview_questions.csv"
+        
+    if not os.path.exists(csv_path):
+        raise HTTPException(status_code=500, detail="interview_questions.csv not found")
+
+    questions_list = []
+    try:
+        with open(csv_path, mode="r", encoding="utf-8") as f:
+            reader = csv.DictReader(f)
+            for idx, row in enumerate(reader, start=1):
+                try:
+                    qid = int(row.get("qid", idx))
+                except (ValueError, TypeError):
+                    qid = idx
+                
+                q_text = row.get("question", "").strip()
+                ref_text = row.get("answer", "").strip()
+                
+                if q_text and ref_text:
+                    questions_list.append(QuestionItem(
+                        id=qid,
+                        question=q_text,
+                        reference=ref_text
+                    ))
+        return questions_list
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error reading questions: {str(e)}")
 
 # --- Endpoints ---
 

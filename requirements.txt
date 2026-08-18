@@ -6,3 +6,4 @@ transformers
 fastapi
 uvicorn
 pydantic
+supabase
