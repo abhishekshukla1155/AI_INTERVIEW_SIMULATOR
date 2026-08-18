@@ -6,6 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from src.phase3_predict import predict_semantic_score
 from src.phase3_model import SemanticEvaluatorModel
+from src.database.supabase_client import supabase
 from contextlib import asynccontextmanager
 import uvicorn
 
@@ -109,6 +110,21 @@ async def get_questions():
 async def root():
     """Health check endpoint."""
     return {"status": "healthy", "service": "AI Interview Evaluator"}
+
+@app.get("/db-test")
+def database_test():
+    response = (
+        supabase
+        .table("interviews")
+        .select("*")
+        .limit(1)
+        .execute()
+    )
+
+    return {
+        "database": "connected",
+        "data": response.data
+    }
 
 @app.post("/evaluate", response_model=EvaluationResponse)
 async def evaluate(request: EvaluationRequest):
