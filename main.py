@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from src.phase3_predict import predict_semantic_score
 from src.phase3_model import SemanticEvaluatorModel
 from src.database.supabase_client import supabase
+from src.database.interview_repository import save_interview
 from contextlib import asynccontextmanager
 import uvicorn
 
@@ -65,6 +66,12 @@ class QuestionItem(BaseModel):
     id: int
     question: str
     reference: str
+
+class InterviewSaveRequest(BaseModel):
+    topic: str
+    difficulty: str
+    question_count: int
+    score: float
 
 # --- Endpoints ---
 
@@ -125,6 +132,36 @@ def database_test():
         "database": "connected",
         "data": response.data
     }
+
+@app.post("/interviews")
+async def save_interview_endpoint(request: InterviewSaveRequest):
+    """
+    Saves a completed interview summary to the Supabase database.
+    """
+    # Validation rules
+    if not request.topic or not request.topic.strip():
+        raise HTTPException(status_code=400, detail="Topic must not be empty.")
+    if not request.difficulty or not request.difficulty.strip():
+        raise HTTPException(status_code=400, detail="Difficulty must not be empty.")
+    if request.question_count <= 0:
+        raise HTTPException(status_code=400, detail="Question count must be greater than 0.")
+    if request.score < 0.0 or request.score > 10.0:
+        raise HTTPException(status_code=400, detail="Score must be between 0.0 and 10.0.")
+
+    try:
+        data = save_interview(
+            topic=request.topic.strip(),
+            difficulty=request.difficulty.strip(),
+            question_count=request.question_count,
+            score=request.score
+        )
+        return {
+            "success": True,
+            "message": "Interview saved successfully",
+            "data": data
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save interview: {str(e)}")
 
 @app.post("/evaluate", response_model=EvaluationResponse)
 async def evaluate(request: EvaluationRequest):
