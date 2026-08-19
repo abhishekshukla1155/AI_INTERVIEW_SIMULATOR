@@ -1,11 +1,12 @@
 pandas
 scikit-learn
 numpy
-torch
-transformers
 fastapi
 uvicorn
 pydantic
 supabase
 python-dotenv
 nltk==3.9.2
+transformers
+torch==2.13.0
+--extra-index-url https://download.pytorch.org/whl/cpu
