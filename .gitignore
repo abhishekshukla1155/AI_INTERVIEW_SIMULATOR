@@ -1,0 +1,15 @@
+.env
+
+__pycache__/
+*.py[cod]
+
+.DS_Store
+
+.venv/
+venv/
+env/
+
+*.log
+
+saved_model/saved_model_backup/
+saved_model_phase3/saved_model_phase3_backup/
