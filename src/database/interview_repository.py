@@ -14,3 +14,16 @@ def save_interview(topic: str, difficulty: str, question_count: int, score: floa
     }
     response = supabase.table("interviews").insert(record).execute()
     return response.data
+
+def get_interviews():
+    """
+    Fetches all completed interview records from Supabase, sorted by completed_at descending (newest first).
+    """
+    response = (
+        supabase.table("interviews")
+        .select("*")
+        .order("completed_at", desc=True)
+        .execute()
+    )
+    return response.data
+

@@ -7,7 +7,7 @@ from pydantic import BaseModel
 from src.phase3_predict import predict_semantic_score
 from src.phase3_model import SemanticEvaluatorModel
 from src.database.supabase_client import supabase
-from src.database.interview_repository import save_interview
+from src.database.interview_repository import save_interview, get_interviews
 from contextlib import asynccontextmanager
 import uvicorn
 
@@ -162,6 +162,20 @@ async def save_interview_endpoint(request: InterviewSaveRequest):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to save interview: {str(e)}")
+
+@app.get("/interviews")
+async def get_interviews_endpoint():
+    """
+    Fetches all completed interview records from Supabase sorted newest first.
+    """
+    try:
+        data = get_interviews()
+        return {
+            "success": True,
+            "data": data if data is not None else []
+        }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to fetch interviews: {str(e)}")
 
 @app.post("/evaluate", response_model=EvaluationResponse)
 async def evaluate(request: EvaluationRequest):
