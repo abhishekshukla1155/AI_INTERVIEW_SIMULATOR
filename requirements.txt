@@ -7,4 +7,4 @@ fastapi
 uvicorn
 pydantic
 supabase
-python-dotenv
+python-dotenvnltk==3.9.2
